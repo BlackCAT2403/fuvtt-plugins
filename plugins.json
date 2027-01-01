@@ -1,14 +1,14 @@
 {
   "schema": "fus.plugin-sync.manifest.v1",
-  "generated_at": "2027-01-01T17:38:41Z",
+  "generated_at": "2027-01-01T17:55:53Z",
   "plugins": [
     {
       "id": "cg_screen",
-      "version": "0.5.51",
+      "version": "0.5.52",
       "url": "https://fuvtt.cardcat.dpdns.org/cg-screen.fup",
-      "sha256": "4908ef0241794712472419be84fcde4f76136b574257109692df0870ffdb20ff",
+      "sha256": "f91997a5ebbc586dc9671597253c159a73d0442a9f83b6c9afc44883b1026c63",
       "enabled": true,
-      "size": 153765
+      "size": 153745
     },
     {
       "id": "npc_patrol_fuvtt",
