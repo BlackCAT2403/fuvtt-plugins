@@ -27,10 +27,10 @@ E:\TRPG\python313\python.exe tools\publish.py E:\FuVTT\fuvtt-forge\build\<mod>\<
 
 1. 读取 `.fup`（zip）里的 `plugin.json`，校验 `id`（小写+下划线）、`version`、文件是否含 `plugin.json` 与 `content.pck`；
 2. 复制到 `plugins/<name>.fup`，计算 `sha256` 与 `size`，重写 `plugins.json`（`generated_at` 用 UTC）；
-3. `git add` + commit + push 到本仓库 `main`；
+3. 通过 GitHub Git Data API 把工作区受控文件提交到本仓库 `main`（`tools/publish.py` 内置；凭据来自本机 `git credential fill` 的 github.com 登录，不需要也不使用明文 token 文件）；
 4. 轮询 `https://fuvtt.cardcat.dpdns.org/<name>.fup` 与 `plugins.json`，直到公网字节的 `sha256`/版本和清单一致（默认最多 150 秒，边缘缓存约 60 秒），不一致则退出码 2 提示稍后复查。
 
-其它机器：`git clone https://github.com/BlackCAT2403/fuvtt-plugins.git` 后用同一条命令。**禁止**手动 force push；push 被拒时先 `git pull --rebase` 再重跑发布脚本。只提交 `plugins/<name>.fup`、`plugins.json`（以及经站长确认的文档/脚本改动）；严禁提交构建缓存、`.zip`、解包目录、任何 token/玩家数据/角色存档/车卡站源码。
+其它机器：`git clone https://github.com/BlackCAT2403/fuvtt-plugins.git` 后用同一条命令。**禁止**手动 force push，也不要直接 `git push`（这台电脑直连 github.com 会 `Connection was reset`，远端正本由脚本内的 GitHub API 提交维护）；在本仓库目录直接运行 `tools/publish.py` 即可。只提交 `plugins/<name>.fup`、`plugins.json`（以及经站长确认的文档/脚本改动）；严禁提交构建缓存、`.zip`、解包目录、任何 token/玩家数据/角色存档/车卡站源码。
 
 ## 3. 必须写进各自插件代码的默认地址
 

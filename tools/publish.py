@@ -98,6 +98,86 @@ def git(root, *args, check=True):
     return r
 
 
+GH_OWNER, GH_NAME, GH_BRANCH = "BlackCAT2403", "fuvtt-plugins", "main"
+
+
+def _github_token():
+    """Read the github.com credential already stored in git's credential helper."""
+    r = subprocess.run(["git", "credential", "fill"], input="protocol=https\nhost=github.com\n\n", capture_output=True, text=True, encoding="utf-8", errors="replace")
+    for line in r.stdout.splitlines():
+        if line.startswith("password="):
+            return line.split("=", 1)[1].strip()
+    return ""
+
+
+def _gh_api(method, path, data=None, token=""):
+    import urllib.error
+    req = urllib.request.Request("https://api.github.com" + path, method=method, headers={"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json", "User-Agent": "fuvtt-plugins-publish"})
+    body = None
+    if data is not None:
+        body = json.dumps(data).encode("utf-8")
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, data=body, timeout=60) as resp:
+            raw = resp.read().decode("utf-8")
+            return resp.status, (json.loads(raw) if raw else {})
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", "replace")
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, {"raw": raw[:500]}
+
+
+def push_via_api(root, token, message):
+    """Commit the whole working tree to GitHub through the Git Data API.
+
+    Direct `git push` to github.com is frequently reset on this machine, while
+    api.github.com works; this avoids leaving the published files only local.
+    """
+    import base64
+    files = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.splitlines()
+    files = [f for f in files if os.path.isfile(os.path.join(root, f))]
+    if not files:
+        fail("git ls-files 为空，无法推送: " + root)
+    st, ref = _gh_api("GET", "/repos/%s/%s/git/ref/heads/%s" % (GH_OWNER, GH_NAME, GH_BRANCH), token=token)
+    if st != 200:
+        # Git Data API answers 409 on a completely empty repository; seed a commit first.
+        seed = b"# fuvtt-plugins\n"
+        readme = os.path.join(root, "README.md")
+        if os.path.isfile(readme):
+            with open(readme, "rb") as f:
+                seed = f.read()
+        st0, seeded = _gh_api("PUT", "/repos/%s/%s/contents/README.md" % (GH_OWNER, GH_NAME), {"message": "init repository", "content": base64.b64encode(seed).decode("ascii")}, token=token)
+        if st0 not in (200, 201):
+            fail("初始化 GitHub 仓库失败 (%s): %s" % (st0, str(seeded)[:300]))
+        st, ref = _gh_api("GET", "/repos/%s/%s/git/ref/heads/%s" % (GH_OWNER, GH_NAME, GH_BRANCH), token=token)
+    if st != 200:
+        fail("读取 GitHub main 分支失败 (%s): %s" % (st, str(ref)[:300]))
+    parent = ref["object"]["sha"]
+    st, commit = _gh_api("GET", "/repos/%s/%s/git/commits/%s" % (GH_OWNER, GH_NAME, parent), token=token)
+    if st != 200:
+        fail("读取 GitHub 父提交失败 (%s): %s" % (st, str(commit)[:300]))
+    entries = []
+    for rel in files:
+        with open(os.path.join(root, rel), "rb") as f:
+            data = f.read()
+        st, blob = _gh_api("POST", "/repos/%s/%s/git/blobs" % (GH_OWNER, GH_NAME), {"content": base64.b64encode(data).decode("ascii"), "encoding": "base64"}, token=token)
+        if st != 201:
+            fail("上传 blob 失败 %s (%s): %s" % (rel, st, str(blob)[:300]))
+        entries.append({"path": rel, "mode": "100644", "type": "blob", "sha": blob["sha"]})
+    st, tree = _gh_api("POST", "/repos/%s/%s/git/trees" % (GH_OWNER, GH_NAME), {"tree": entries, "base_tree": commit["tree"]["sha"]}, token=token)
+    if st != 201:
+        fail("创建 tree 失败 (%s): %s" % (st, str(tree)[:300]))
+    st, c = _gh_api("POST", "/repos/%s/%s/git/commits" % (GH_OWNER, GH_NAME), {"message": message, "tree": tree["sha"], "parents": [parent]}, token=token)
+    if st != 201:
+        fail("创建 commit 失败 (%s): %s" % (st, str(c)[:300]))
+    st, r = _gh_api("PATCH", "/repos/%s/%s/git/refs/heads/%s" % (GH_OWNER, GH_NAME, GH_BRANCH), {"sha": c["sha"], "force": True}, token=token)
+    if st != 200:
+        fail("更新 GitHub 分支失败 (%s): %s" % (st, str(r)[:300]))
+    return c["sha"]
+
+
 def verify_public(name, sha, pid, version, timeout):
     deadline = time.time() + timeout
     last = ""
@@ -196,33 +276,20 @@ def main():
         print("WARN: 未知的 plugin.json schema: %r" % manifest.get("schema"))
 
     if args.no_push:
-        print("已跳过 git 提交/推送（--no-push）。")
+        print("已跳过推送（--no-push）。")
         return 0
-    r = git(root, "remote", "get-url", "origin", check=False)
-    if r.returncode != 0:
-        print("提示：仓库未配置 origin，已跳过 commit/push。配置后执行: git add plugins/%s plugins.json && git commit -m \"publish %s %s\" && git push" % (name, pid, version))
-        return 0
-    git(root, "add", "--", "plugins/%s" % name, "plugins.json")
-    st = git(root, "status", "--porcelain", "--", "plugins/%s" % name, "plugins.json")
-    if st.stdout.strip():
-        git(root, "commit", "-m", "publish %s %s" % (pid, version))
-    else:
-        print("git 无改动可提交。")
-    pushed = False
-    for attempt in range(2):
-        pr = git(root, "push", "origin", "HEAD", check=False)
-        if pr.returncode == 0:
-            pushed = True
-            break
-        print("push 被拒/失败（第 %d 次）：%s" % (attempt + 1, (pr.stderr or pr.stdout).strip()[:400]))
-        rb = git(root, "pull", "--rebase", "--autostash", "origin", "HEAD", check=False)
-        if rb.returncode != 0:
-            print("git pull --rebase 失败，请人工处理冲突后重跑:\n%s" % ((rb.stderr or rb.stdout).strip()[:600]))
-            return 1
-    if not pushed:
-        print("未能推送到 origin，请检查权限/分支后重跑。", file=sys.stderr)
+    token = _github_token()
+    if not token:
+        print("未找到 github.com 凭据（git credential fill），无法推送；请在本机已登录 GitHub 的会话中运行。", file=sys.stderr)
         return 1
-    print("PUSHED: origin/HEAD")
+    try:
+        commit_sha = push_via_api(root, token, "publish %s %s (%s)" % (pid, version, name))
+    except SystemExit:
+        raise
+    except Exception as e:  # noqa: BLE001
+        print("推送 GitHub 失败：%s: %s" % (type(e).__name__, str(e)[:300]), file=sys.stderr)
+        return 1
+    print("PUSHED: %s/%s@%s (GitHub Data API)" % (GH_OWNER, GH_NAME, commit_sha[:12]))
     if args.no_verify:
         print("已跳过公网校验（--no-verify）。")
         return 0

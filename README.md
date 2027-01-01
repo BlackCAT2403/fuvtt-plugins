@@ -14,7 +14,7 @@ FuVTT 插件的公开发布仓库：插件包（`plugins/*.fup`）放在 GitHub�
 ```
 plugins.json               同步插件的远程清单（fus.plugin-sync.manifest.v1，由发布脚本维护）
 plugins/<name>.fup         插件安装包（文件名小写、连字符、不含版本号；发布后不改名）
-tools/publish.py           发布脚本：校验 .fup → 复制 → 更新清单 → commit + push → 验证公网 sha256
+tools/publish.py           发布脚本：校验 .fup → 复制 → 更新清单 → GitHub API 提交 → 验证公网 sha256
 README.md / HANDOFF.md     说明与规范
 ```
 
@@ -25,7 +25,7 @@ README.md / HANDOFF.md     说明与规范
 | cg_screen 0.5.50 | `plugins/cg-screen.fup` | <https://fuvtt.cardcat.dpdns.org/cg-screen.fup> |
 | tempest_fuvtt 0.1.1 | `plugins/tempest-fuvtt.fup` | <https://fuvtt.cardcat.dpdns.org/tempest-fuvtt.fup> |
 
-后续由「CG 插件」与「同步插件」两个独立插件替代/分工，各自按 `HANDOFF.md` 发布。
+后续由「CG 插件」与「同步插件」两个独立插件替代/分工，各自按 `HANDOFF.md` 发布。`plugins/plugin-sync.fup` 与 `plugins.json` 中的同步插件条目由同步插件负责会话按规范首次发布（当前尚未发布，已为其预留文件名 `plugin-sync.fup`）。
 
 ## 发布一个新版本
 
@@ -34,7 +34,7 @@ README.md / HANDOFF.md     说明与规范
 python tools/publish.py E:\FuVTT\fuvtt-forge\build\<mod>\<mod>.fup --file <name>.fup
 ```
 
-脚本从 `.fup` 内的 `plugin.json` 读取 `id`/`version`，覆盖 `plugins/<name>.fup`，重写 `plugins.json` 的 `url`/`sha256`/`size`/`version`，提交并推送，然后轮询公网直链直到字节哈希一致（中转边缘缓存最多约 60 秒）。完整约定见 [HANDOFF.md](HANDOFF.md)。
+脚本从 `.fup` 内的 `plugin.json` 读取 `id`/`version`，覆盖 `plugins/<name>.fup`，重写 `plugins.json` 的 `url`/`sha256`/`size`/`version`，把仓库文件通过 GitHub Git Data API 提交到 `main`（本机直连 github.com 的 `git push` 常被重置，脚本内置走 `api.github.com`，凭据取自本机 `git credential fill`），然后轮询公网直链直到字节哈希一致（中转边缘缓存最多约 60 秒）。完整约定见 [HANDOFF.md](HANDOFF.md)。
 
 ## 中转站（Worker）
 

@@ -1,6 +1,6 @@
 {
   "schema": "fus.plugin-sync.manifest.v1",
-  "generated_at": "2027-01-01T17:21:04Z",
+  "generated_at": "2027-01-01T17:26:31Z",
   "plugins": [
     {
       "id": "cg_screen",
