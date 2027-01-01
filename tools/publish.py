@@ -188,7 +188,7 @@ def verify_public(name, sha, pid, version, timeout):
             with urllib.request.urlopen(req, timeout=30) as resp:
                 data = resp.read()
             got = hashlib.sha256(data).hexdigest()
-            idx = json.loads(urllib.request.urlopen(urllib.request.Request("%s/plugins.json?t=%d" % (RELAY, int(time.time())), headers={"Cache-Control": "no-cache"}), timeout=30).read().decode("utf-8"))
+            idx = json.loads(urllib.request.urlopen(urllib.request.Request("%s/plugins.json?t=%d" % (RELAY, int(time.time())), headers={"Cache-Control": "no-cache", "User-Agent": "fuvtt-publish-verify/1.0"}), timeout=30).read().decode("utf-8"))
             ent = next((e for e in idx.get("plugins", []) if e.get("id") == pid), None)
             if got == sha and ent and ent.get("version") == version and ent.get("sha256") == sha:
                 print("VERIFIED: %s/%s sha256=%s size=%d version=%s (清单与文件一致)" % (RELAY, name, sha, len(data), version))
