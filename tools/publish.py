@@ -34,7 +34,7 @@ except Exception:  # noqa: BLE001
 
 RELAY = "https://fuvtt.cardcat.dpdns.org"
 SCHEMA = "fus.plugin-sync.manifest.v1"
-NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}\.fup$")
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}\.(?:fup|zip)$")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 
 
@@ -61,13 +61,13 @@ def read_package(path):
     with zipfile.ZipFile(path) as z:
         names = set(z.namelist())
         if "plugin.json" not in names:
-            fail(".fup 缺少 plugin.json")
-        if "content.pck" not in names:
-            fail(".fup 缺少 content.pck")
+            fail("插件包缺少 plugin.json")
         try:
             manifest = json.loads(z.read("plugin.json").decode("utf-8-sig"))
         except Exception as e:  # noqa: BLE001
             fail("plugin.json 解析失败: %s" % e)
+        if manifest.get("schema") == "fus.plugin.v2" and "content.pck" not in names:
+            fail("fus.plugin.v2 插件包缺少 content.pck")
     pid = str(manifest.get("id", "")).strip()
     version = str(manifest.get("version", "")).strip()
     if not ID_RE.match(pid):
@@ -178,7 +178,7 @@ def push_via_api(root, token, message):
     return c["sha"]
 
 
-def verify_public(name, sha, pid, version, timeout):
+def verify_public(name, sha, pid, version, timeout, in_index=True):
     deadline = time.time() + timeout
     last = ""
     while True:
@@ -188,12 +188,18 @@ def verify_public(name, sha, pid, version, timeout):
             with urllib.request.urlopen(req, timeout=30) as resp:
                 data = resp.read()
             got = hashlib.sha256(data).hexdigest()
-            idx = json.loads(urllib.request.urlopen(urllib.request.Request("%s/plugins.json?t=%d" % (RELAY, int(time.time())), headers={"Cache-Control": "no-cache", "User-Agent": "fuvtt-publish-verify/1.0"}), timeout=30).read().decode("utf-8"))
-            ent = next((e for e in idx.get("plugins", []) if e.get("id") == pid), None)
-            if got == sha and ent and ent.get("version") == version and ent.get("sha256") == sha:
-                print("VERIFIED: %s/%s sha256=%s size=%d version=%s (清单与文件一致)" % (RELAY, name, sha, len(data), version))
-                return True
-            last = "直链 sha=%s len=%d; 清单条目=%s" % (got[:16], len(data), json.dumps(ent, ensure_ascii=False)[:200] if ent else "缺失")
+            if not in_index:
+                if got == sha:
+                    print("VERIFIED (desktop package, not listed in sync manifest): %s/%s sha256=%s size=%d version=%s" % (RELAY, name, sha, len(data), version))
+                    return True
+                last = "直链 sha=%s len=%d" % (got[:16], len(data))
+            else:
+                idx = json.loads(urllib.request.urlopen(urllib.request.Request("%s/plugins.json?t=%d" % (RELAY, int(time.time())), headers={"Cache-Control": "no-cache", "User-Agent": "fuvtt-publish-verify/1.0"}), timeout=30).read().decode("utf-8"))
+                ent = next((e for e in idx.get("plugins", []) if e.get("id") == pid), None)
+                if got == sha and ent and ent.get("version") == version and ent.get("sha256") == sha:
+                    print("VERIFIED: %s/%s sha256=%s size=%d version=%s (清单与文件一致)" % (RELAY, name, sha, len(data), version))
+                    return True
+                last = "直链 sha=%s len=%d; 清单条目=%s" % (got[:16], len(data), json.dumps(ent, ensure_ascii=False)[:200] if ent else "缺失")
         except Exception as e:  # noqa: BLE001
             last = "%s: %s" % (type(e).__name__, str(e)[:200])
         if time.time() >= deadline:
@@ -222,8 +228,10 @@ def main():
         ap.error("需要 .fup 路径（或用 --help 查看用法）")
 
     manifest, pid, version = read_package(args.fup)
+    schema = str(manifest.get("schema", ""))
+    in_index = schema != "fus.desktop-module.v1"
     index = load_index(root)
-    existing = next((e for e in index["plugins"] if e.get("id") == pid), None)
+    existing = next((e for e in index["plugins"] if e.get("id") == pid), None) if in_index else None
     other = [e for e in index["plugins"] if e.get("id") != pid]
 
     if args.file:
@@ -231,9 +239,9 @@ def main():
     elif existing and existing.get("url"):
         name = existing["url"].rstrip("/").split("/")[-1].split("?")[0]
     else:
-        name = pid.replace("_", "-") + ".fup"
+        name = pid.replace("_", "-") + (".zip" if not in_index else ".fup")
     if not NAME_RE.match(name):
-        fail("目标文件名不合法（小写字母/数字/连字符/点，.fup 结尾）: " + name)
+        fail("目标文件名不合法（小写字母/数字/连字符/点，.fup 或 .zip 结尾）: " + name)
     if existing and existing.get("url", "").rstrip("/").split("/")[-1].split("?")[0] != name:
         fail("插件 %s 已发布为 %s，不能改变文件名；请去掉 --file 或使用原名" % (pid, existing["url"]))
     clash = next((e for e in other if e.get("url") == "%s/%s" % (RELAY, name)), None)
@@ -264,12 +272,13 @@ def main():
     }
     new_entries = [e for e in index["plugins"] if e.get("id") != pid] + [entry]
     new_entries.sort(key=lambda e: e.get("id", ""))
-    index["schema"] = SCHEMA
-    index["generated_at"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    index["plugins"] = new_entries
-    with open(os.path.join(root, "plugins.json"), "w", encoding="utf-8", newline="\n") as f:
-        json.dump(index, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    if in_index:
+        index["schema"] = SCHEMA
+        index["generated_at"] = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        index["plugins"] = new_entries
+        with open(os.path.join(root, "plugins.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(index, f, ensure_ascii=False, indent=2)
+            f.write("\n")
     print("PUBLISHED_LOCAL: id=%s version=%s file=plugins/%s size=%d sha256=%s" % (pid, version, name, size, sha))
     print("               url=%s/%s" % (RELAY, name))
     if manifest.get("schema") not in ("fus.plugin.v2", "fus.desktop-module.v1"):
@@ -293,7 +302,7 @@ def main():
     if args.no_verify:
         print("已跳过公网校验（--no-verify）。")
         return 0
-    ok = verify_public(name, sha, pid, version, args.verify_timeout)
+    ok = verify_public(name, sha, pid, version, args.verify_timeout, in_index=in_index)
     return 0 if ok else 2
 
 

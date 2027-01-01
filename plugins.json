@@ -1,6 +1,6 @@
 {
   "schema": "fus.plugin-sync.manifest.v1",
-  "generated_at": "2027-01-01T17:29:57Z",
+  "generated_at": "2027-01-01T17:36:45Z",
   "plugins": [
     {
       "id": "cg_screen",
@@ -9,6 +9,14 @@
       "sha256": "ad3e427b06e73d8832bc0115d29fb2ee7067d41f796fcc7245fec1481c84b274",
       "enabled": true,
       "size": 155306
+    },
+    {
+      "id": "npc_patrol_fuvtt",
+      "version": "1.2.11",
+      "url": "https://fuvtt.cardcat.dpdns.org/npc-patrol-fuvtt.fup",
+      "sha256": "5ee32ad44c1124fd2e53d4c57e89affbd2afbad651bd1a03cfc5919cc1abe8f2",
+      "enabled": true,
+      "size": 89693
     },
     {
       "id": "tempest_fuvtt",
