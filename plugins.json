@@ -1,0 +1,22 @@
+{
+  "schema": "fus.plugin-sync.manifest.v1",
+  "generated_at": "2027-01-01T17:21:04Z",
+  "plugins": [
+    {
+      "id": "cg_screen",
+      "version": "0.5.50",
+      "url": "https://fuvtt.cardcat.dpdns.org/cg-screen.fup",
+      "sha256": "ad3e427b06e73d8832bc0115d29fb2ee7067d41f796fcc7245fec1481c84b274",
+      "enabled": true,
+      "size": 155306
+    },
+    {
+      "id": "tempest_fuvtt",
+      "version": "0.1.1",
+      "url": "https://fuvtt.cardcat.dpdns.org/tempest-fuvtt.fup",
+      "sha256": "03f404b78cd198f28552e12afc3e8bb9cc073fb8bee68a3237bfc7b25ae704b2",
+      "enabled": true,
+      "size": 65963
+    }
+  ]
+}
