@@ -257,6 +257,7 @@ def main():
             if not chunk:
                 break
             dst.write(chunk)
+    subprocess.run(["git", "-C", root, "add", "--", os.path.join("plugins", name)], check=False)
     sha = sha256_file(dest)
     size = os.path.getsize(dest)
 
